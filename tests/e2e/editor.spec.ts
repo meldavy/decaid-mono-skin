@@ -372,6 +372,27 @@ test.describe('Editor', () => {
     await expect.poll(currentTitle).toBe('Mono ed on machine')
   })
 
+  test('EDIT-12 editing yield on the active profile syncs targetYield and moves other overrides to the new id', async ({ page }) => {
+    const own = await mine('Mono ed yield', adaptive)
+    await setFavourites([own.id, null, null, null, null])
+    await loadByApi(own)
+    await decaid('POST', `/api/v1/store/streamlineProfileOverrides/${encodeURIComponent(own.id)}`, { targetDoseWeight: 19.5, targetYield: 38 })
+    await openEditor(page, 'Mono ed yield', 'EDIT')
+    await page.getByTestId('ed-yield').click()
+    const dlg = page.getByRole('dialog')
+    await moveRuler(page, dlg.getByRole('slider'), 44)
+    await dlg.getByRole('button', { name: 'DONE' }).click()
+    await expect(dlg).toBeHidden()
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click()
+    await expect(page.getByTestId('library')).toBeVisible()
+    const fresh = (await all()).find((r) => r.profile.title === 'Mono ed yield')!
+    expect(fresh.id).not.toBe(own.id)
+    const wfNow = await decaid<{ context: { targetYield: number } }>('GET', '/api/v1/workflow')
+    expect(wfNow.context.targetYield).toBe(44)
+    expect(await decaid('GET', `/api/v1/store/streamlineProfileOverrides/${encodeURIComponent(own.id)}`)).toBeNull()
+    expect(await decaid('GET', `/api/v1/store/streamlineProfileOverrides/${encodeURIComponent(fresh.id)}`)).toEqual({ targetDoseWeight: 19.5 })
+  })
+
   test('GLB-26 long profile and stage names stay inside the editor', async ({ page }) => {
     const own = await mine('Supercalifragilistic expialidocious profile with a very long name indeed', adaptive)
     await openEditor(page, own.profile.title, 'EDIT')

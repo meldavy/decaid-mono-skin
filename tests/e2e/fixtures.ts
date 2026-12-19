@@ -7,8 +7,19 @@ export type ProfileRecord = { id: string; visibility: string; isDefault: boolean
 // Puts Decaid back exactly as it was before each test: workflow, favourites, Mono's store, settings.
 async function restore(snapshot: Awaited<ReturnType<typeof configurationSnapshot>>) {
   const wf = snapshot['/api/v1/workflow'] as Workflow
+  const nowWf = await decaid<Workflow>('GET', '/api/v1/workflow')
+  // Decaid deep-merges workflow.context, so keys added during a test must be nulled out explicitly.
+  const clearedContext = Object.fromEntries(
+    Object.keys(nowWf.context ?? {})
+      .filter((k) => k !== 'targetYield' && !(k in (wf.context ?? {})))
+      .map((k) => [k, null]),
+  )
   await decaid('PUT', '/api/v1/workflow', {
-    profile: wf.profile, context: wf.context, steamSettings: wf.steamSettings, hotWaterData: wf.hotWaterData, rinseData: wf.rinseData,
+    profile: wf.profile,
+    context: { ...clearedContext, ...(wf.context ?? {}) },
+    steamSettings: wf.steamSettings,
+    hotWaterData: wf.hotWaterData,
+    rinseData: wf.rinseData,
   })
   const settingsBefore = snapshot['/api/v1/settings'] as Record<string, unknown>
   const settingsNow = await decaid<Record<string, unknown>>('GET', '/api/v1/settings')
@@ -33,7 +44,7 @@ async function restore(snapshot: Awaited<ReturnType<typeof configurationSnapshot
     if (!was) await decaid('DELETE', `/api/v1/presence/schedules/${sch.id}`)
     else if (JSON.stringify(was) !== JSON.stringify(sch)) await decaid('PUT', `/api/v1/presence/schedules/${sch.id}`, { time: was.time, daysOfWeek: was.daysOfWeek, enabled: was.enabled })
   }
-  for (const ns of ['streamline-app', 'mono']) {
+  for (const ns of ['streamline-app', 'mono', 'streamlineProfileOverrides']) {
     const before = snapshot[`/api/v1/store/${ns}`] as string[]
     const now = await decaid<string[]>('GET', `/api/v1/store/${ns}`)
     for (const key of now) if (!before.includes(key)) await decaid('DELETE', `/api/v1/store/${ns}/${key}`)
@@ -76,7 +87,7 @@ async function restoreExtra(before: Awaited<ReturnType<typeof extraSnapshot>>) {
 
 async function fullSnapshot() {
   const snap = await configurationSnapshot()
-  for (const ns of ['streamline-app', 'mono']) {
+  for (const ns of ['streamline-app', 'mono', 'streamlineProfileOverrides']) {
     for (const key of (snap[`/api/v1/store/${ns}`] as string[]) ?? []) {
       ;(snap as Record<string, unknown>)[`/api/v1/store/${ns}/${key}`] = await decaid('GET', `/api/v1/store/${ns}/${key}`)
     }

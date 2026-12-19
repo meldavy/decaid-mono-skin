@@ -32,6 +32,7 @@ export interface ProfileRecord {
   isDefault: boolean
   visibility: 'visible' | 'hidden' | 'deleted' | string
   parentId?: string | null
+  metadata?: Record<string, unknown> | null
 }
 
 export const MAX_PLANNED_STEP = 20 // s: a step's `seconds` is a ceiling, so long steps are drawn capped

@@ -396,7 +396,7 @@ export function Home({ onOpenSheet, onNavigate, onEdit, onOpenRecipe }: Props) {
           onDone={(c) => { setCoffeeOpen(false); void Promise.all([chooseBag(c.bean, c.bag), chooseGrinder(c.grinder)]).catch(errorToast) }}
         />
       )}
-      {grindOpen && <TextSheet label="GRIND · NEXT SHOT" value={coffee.grind ?? ''} multiline={false} maxLength={24} onCancel={() => setGrindOpen(false)} onDone={(v) => { setGrindOpen(false); if (v !== (coffee.grind ?? '')) void setGrind(v).catch(errorToast) }} />}
+      {grindOpen && <TextSheet label="GRIND · NEXT SHOT" value={coffee.grind ?? ''} multiline={false} maxLength={24} onCancel={() => setGrindOpen(false)} onDone={(v) => { setGrindOpen(false); if (v !== (coffee.grind ?? '')) void setGrind(v, recipeActive < 0 ? activeId : null).catch(errorToast) }} />}
       {detail && <FavDetail record={detail} slots={slots} units={units} onClose={() => setDetailId(null)} onEdit={onEdit} />}
     </div>
   )

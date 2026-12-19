@@ -282,6 +282,72 @@ test.describe('Ruler sheets', () => {
     expect(save.x + save.width).toBe(brew.x + brew.width)
   })
 
+  test('SHEET-11 espresso dose, yield, temp and grind persist per favourite across switches and reloads', async ({ page, profiles }) => {
+    const other = profiles.find((p) => p.id !== profile.id)!
+    await setFavourites([profile.id, other.id, null, null, null])
+    await loadByApi(profile)
+    await decaid('PUT', '/api/v1/workflow', { context: { targetDoseWeight: 18, targetYield: 36, grinderSetting: null } })
+
+    const before = await wf()
+    const expectedTemp = Number((before.profile.steps[0].temperature + 0.5).toFixed(1))
+
+    await open(page, 'dose')
+    await page.getByRole('button', { name: '19.0', exact: true }).click()
+    await page.getByRole('button', { name: 'SAVE' }).click()
+    await expect(sheet(page)).toBeHidden()
+
+    await page.getByTestId('value-yield').click()
+    await page.getByRole('button', { name: '45.0', exact: true }).click()
+    await page.getByRole('button', { name: 'SAVE' }).click()
+    await expect(sheet(page)).toBeHidden()
+
+    await page.getByTestId('value-temp').click()
+    await page.getByRole('button', { name: 'Increase' }).click()
+    await page.getByRole('button', { name: 'SAVE' }).click()
+    await expect(sheet(page)).toBeHidden()
+
+    await page.getByTestId('value-grind').click()
+    await page.getByTestId('text-input').fill('14.5')
+    await page.getByRole('button', { name: 'DONE' }).click()
+    await expect(page.getByTestId('value-grind')).toContainText('14.5')
+
+    expect(await decaid('GET', `/api/v1/store/streamlineProfileOverrides/${encodeURIComponent(profile.id)}`)).toEqual({
+      targetDoseWeight: 19,
+      targetYield: 45,
+      brewTemperature: expectedTemp,
+      grinderSetting: '14.5',
+    })
+
+    // Switch to slot 2, set different dose and yield there.
+    await page.getByRole('button', { name: `Slot 2, ${other.profile.title}` }).click()
+    await expect(page.getByTestId('main-card')).toContainText(`${other.profile.title}`)
+    await expect.poll(async () => (await wf()).profile.title).toBe(other.profile.title)
+
+    await page.getByTestId('value-dose').click()
+    await page.getByRole('button', { name: '16.0', exact: true }).click()
+    await page.getByRole('button', { name: 'SAVE' }).click()
+    await expect(sheet(page)).toBeHidden()
+
+    await page.getByTestId('value-yield').click()
+    await page.getByRole('button', { name: '32.0', exact: true }).click()
+    await page.getByRole('button', { name: 'SAVE' }).click()
+    await expect(sheet(page)).toBeHidden()
+
+    // Reload and switch back to slot 1: all four per-profile values come back.
+    await page.reload()
+    const slot1 = page.getByRole('button', { name: `Slot 1, ${profile.profile.title}` })
+    const box = (await slot1.boundingBox())!
+    await slot1.click({ position: { x: box.width - 16, y: box.height / 2 } })
+    await expect.poll(async () => (await wf()).profile.title).toBe(profile.profile.title)
+    await expect(page.getByTestId('value-dose')).toContainText('19.0')
+    await expect(page.getByTestId('value-yield')).toContainText('45.0')
+    await expect(page.getByTestId('value-grind')).toContainText('14.5')
+    const back = await wf()
+    expect(back.context.targetDoseWeight).toBe(19)
+    expect(back.context.targetYield).toBe(45)
+    expect(back.profile.steps[0].temperature).toBe(expectedTemp)
+  })
+
   test('SHEET-19 repeat-tapping Save sends once', async ({ page }) => {
     const bodies = workflowWrites(page)
     await open(page, 'dose')

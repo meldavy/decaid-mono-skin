@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { favourites } from '../state/favourites'
 import { scaleConnected, useLive } from '../state/live'
 import { DEFAULT_TARGET_TIME, prefsResource, saveTargetTime, targetTimes, withDefaults } from '../state/prefs'
+import { saveProfileOverride, type ProfileOverridePatch } from '../state/profileOverrides'
 import { activeProfileId, profiles } from '../state/profiles'
+import { dye2Selection } from '../state/recipeSlots'
 import { useResource } from '../state/resource'
 import { saveWorkflow, workflow } from '../state/workflow'
 import { DotIcon } from '../ui/DotIcon'
@@ -53,6 +55,7 @@ export function RulerSheet({ kind, onClose }: Props) {
   const records = useResource(profiles).value ?? []
   const slots = useResource(favourites).value ?? []
   const targets = useResource(targetTimes).value ?? {}
+  const selection = useResource(dye2Selection).value
   const hasScale = useLive((l) => scaleConnected(l.devices))
   const activeId = activeProfileId(wf?.profile, records, slots)
   const shotTarget = (activeId && targets[activeId]) || DEFAULT_TARGET_TIME
@@ -81,9 +84,21 @@ export function RulerSheet({ kind, onClose }: Props) {
     const values = Object.fromEntries(changed.map((id) => [id, edits[id]!.value])) as Partial<Record<ValueId, number>>
     const failed: ValueId[] = []
     const workflowIds = changed.filter((id) => VALUES[id].where !== 'mono')
+    const overridePatch: ProfileOverridePatch = {}
+    if (values.dose !== undefined) overridePatch.targetDoseWeight = values.dose
+    if (values.espressoYield !== undefined) overridePatch.targetYield = values.espressoYield
+    if (values.espressoTemp !== undefined) overridePatch.brewTemperature = values.espressoTemp
     const tasks: Promise<void>[] = []
     if (workflowIds.length) {
-      tasks.push(saveWorkflow(workflowPatch(values, wf)).then(() => undefined, () => { failed.push(...workflowIds) }))
+      tasks.push(
+        saveWorkflow(workflowPatch(values, wf))
+          .then(async () => {
+            if (activeId && selection?.kind !== 'recipe' && Object.keys(overridePatch).length) {
+              await saveProfileOverride(activeId, overridePatch).catch(() => undefined)
+            }
+          })
+          .catch(() => { failed.push(...workflowIds) }),
+      )
     }
     if (values.shotTarget !== undefined) {
       tasks.push(

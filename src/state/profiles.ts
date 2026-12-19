@@ -1,8 +1,9 @@
 import { api } from '../api/client'
-import { MONO, readKey, writeKey } from '../api/store'
+import { MONO, readKey, STREAMLINE, writeKey } from '../api/store'
 import type { Profile, ProfileRecord } from '../domain/profile'
-import { favourites, saveFavourites } from './favourites'
+import { favourites, parseSlots, saveFavourites } from './favourites'
 import { keyboardResource } from './keyboard'
+import { applyProfileOverride, deleteProfileOverride, effectiveOverride, readProfileOverride } from './profileOverrides'
 import { createResource } from './resource'
 import { saveWorkflow, type Workflow } from './workflow'
 
@@ -19,10 +20,14 @@ export function activeProfileId(current: Profile | undefined, records: ProfileRe
   return (matches.find((r) => favouriteIds.includes(r.id)) ?? matches.find((r) => r.visibility === 'visible') ?? matches[0]).id
 }
 
-// Makes a profile the machine's profile. Yield follows the profile when it defines a target weight.
-export function loadProfile(record: ProfileRecord, current: Workflow | null) {
-  const targetYield = record.profile.target_weight || current?.context?.targetYield
-  return saveWorkflow({ profile: record.profile, context: targetYield ? { targetYield } : undefined })
+// Makes a profile the machine's profile. Applies saved per-profile overrides; yield falls back to the profile's target weight.
+export async function loadProfile(record: ProfileRecord, current: Workflow | null) {
+  const stored = await readProfileOverride(record.id).catch(() => null)
+  const applied = applyProfileOverride(record.profile, effectiveOverride(record, stored), current?.context?.targetYield)
+  return saveWorkflow({
+    profile: applied.profile,
+    ...(Object.keys(applied.context).length ? { context: applied.context } : {}),
+  })
 }
 
 export interface ProfileRecordFull extends ProfileRecord { createdAt?: string; updatedAt?: string }
@@ -35,7 +40,8 @@ export async function setVisibility(id: string, visibility: 'visible' | 'hidden'
 // Deletes your own profile (Decaid hides a built-in instead). Its favourite slot, if any, is emptied.
 export async function deleteProfile(id: string) {
   await api.del(`/api/v1/profiles/${encodeURIComponent(id)}`)
-  const slots = favourites.get().value
+  const rawSlots = await readKey<unknown>(STREAMLINE, 'favorite-profiles').catch(() => null)
+  const slots = rawSlots ? parseSlots(rawSlots) : favourites.get().value
   if (slots?.includes(id)) await saveFavourites(slots.map((s) => (s === id ? null : s)))
   // A profile key for a deleted profile goes too.
   const keys = await readKey<{ profiles?: Record<string, string> }>(MONO, 'keyboard')
@@ -43,6 +49,7 @@ export async function deleteProfile(id: string) {
     await writeKey(MONO, 'keyboard', { ...keys, profiles: Object.fromEntries(Object.entries(keys.profiles).filter(([, v]) => v !== id)) })
     await keyboardResource.refresh()
   }
+  await deleteProfileOverride(id)
   await profiles.refresh()
 }
 

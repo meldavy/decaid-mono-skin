@@ -167,7 +167,7 @@ export function Editor({ target, onClose }: Props) {
     savingRef.current = true
     setSaving(true)
     try {
-      const outcome = target.kind === 'record' ? await saveOwn(source.id, draft, onMachine) : await saveDraft(draft, source, onMachine)
+      const outcome = target.kind === 'record' ? await saveOwn(source.id, draft, onMachine, original) : await saveDraft(draft, source, onMachine)
       if (outcome.kind === 'same') {
         setProblem(`Same recipe and version as “${outcome.record.profile.title}”. Change a stage or the version to save it as your own.`)
         return false

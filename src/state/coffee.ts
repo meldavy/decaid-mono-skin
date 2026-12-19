@@ -1,4 +1,5 @@
 import { api } from '../api/client'
+import { saveProfileOverride } from './profileOverrides'
 import { createResource } from './resource'
 import { saveWorkflow, type Workflow } from './workflow'
 
@@ -121,7 +122,11 @@ export const grinderContext = (grinder: Grinder | null) => ({
 
 export const chooseBag = (bean: Bean | null, bag: Bag | null) => saveWorkflow({ context: coffeeContext(bean, bag) })
 export const chooseGrinder = (grinder: Grinder | null) => saveWorkflow({ context: grinderContext(grinder) })
-export const setGrind = (setting: string) => saveWorkflow({ context: { grinderSetting: setting || null } as Workflow['context'] })
+export async function setGrind(setting: string, profileId?: string | null) {
+  const trimmed = setting.trim()
+  await saveWorkflow({ context: { grinderSetting: trimmed || null } as Workflow['context'] })
+  if (profileId) await saveProfileOverride(profileId, { grinderSetting: trimmed || null }).catch(() => undefined)
+}
 
 // A bean's bags in use, newest roast first (bags without a roast date last, newest added first).
 export function liveBags(all: Bag[], beanId: string) {

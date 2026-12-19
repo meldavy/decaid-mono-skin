@@ -40,6 +40,7 @@ export async function configurationSnapshot() {
     '/api/v1/presence/schedules',
     '/api/v1/store/mono',
     '/api/v1/store/streamline-app',
+    '/api/v1/store/streamlineProfileOverrides',
   ]
   const entries = await Promise.all(paths.map(async (path) => {
     try {

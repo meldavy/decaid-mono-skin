@@ -2,6 +2,7 @@ import { api, ApiError } from '../api/client'
 import { MONO, readKey, writeKey } from '../api/store'
 import type { StoredShot } from '../domain/history'
 import type { Profile, ProfileRecord } from '../domain/profile'
+import { applyProfileOverride, effectiveOverride, readProfileOverride } from './profileOverrides'
 import { createResource } from './resource'
 import { saveWorkflow, workflow, type Workflow, type WorkflowPatch } from './workflow'
 
@@ -64,12 +65,21 @@ async function keepProfileSettings() {
 }
 
 // Loads a profile from the carousel or the library. Coming from a recipe, the kept settings come back with it.
-// Yield follows the profile when it defines a target weight, as loadProfile does.
+// Per-profile overrides (dose, yield, brew temp, grind) apply on top, with yield falling back to the profile's target weight.
 export async function loadProfileBack(record: ProfileRecord, current: Workflow | null) {
-  const kept = await readKey<Kept>(MONO, KEPT)
+  const [kept, stored] = await Promise.all([
+    readKey<Kept>(MONO, KEPT),
+    readProfileOverride(record.id).catch(() => null),
+  ])
   const keptYield = (kept?.context as { targetYield?: number } | undefined)?.targetYield
-  const targetYield = record.profile.target_weight || keptYield || current?.context?.targetYield
-  await saveWorkflow({ ...(kept ?? {}), profile: record.profile, context: { ...(kept?.context ?? {}), ...(targetYield ? { targetYield } : {}) } })
+  const override = effectiveOverride(record, stored)
+  const applied = applyProfileOverride(record.profile, override, keptYield ?? current?.context?.targetYield)
+  const context = { ...(kept?.context ?? {}), ...applied.context }
+  await saveWorkflow({
+    ...(kept ?? {}),
+    profile: applied.profile,
+    ...(Object.keys(context).length ? { context } : {}),
+  })
   if (kept) {
     await api.del(`/api/v1/store/${MONO}/${KEPT}`).catch(() => undefined)
     await api.post(`${BASE}/selection`, {}).catch(() => undefined) // DYE2: no recipe selected any more
