@@ -32,7 +32,7 @@ export function onSnapshot(shot: ShotRecord | null, m: MachineSnapshot, now: num
   if (POURING_SUBSTATES.includes(m.state.substate)) {
     if (!next.startedAt) next = { ...next, startedAt: now, phase: 'pouring' }
     const t = (now - next.startedAt) / 1000
-    next = { ...next, frame: m.profileFrame, samples: [...next.samples, { t, pressure: m.pressure, flow: m.flow, weight, frame: m.profileFrame }] }
+    next = { ...next, frame: m.profileFrame, samples: [...next.samples, { t, pressure: m.pressure, flow: m.flow, temperature: m.groupTemperature, weight, frame: m.profileFrame }] }
   }
   return next
 }

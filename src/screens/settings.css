@@ -72,3 +72,14 @@
 .set-plugin-body > * { flex-shrink: 0; } /* rows keep their height; the body scrolls instead */
 .set-plugin-body > .set-row:not(.set-plugin-row) { padding: 12px 0; } /* rows with a description need air from the next rule */
 .set-row-v.empty { color: var(--taupe); opacity: 0.75; font-style: italic; }
+
+/* Line colours: a label with its row of swatches under it. */
+.colour-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.set-card-head + .colour-row { border-top: none; }
+.swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.swatch { width: 30px; height: 30px; padding: 3px; border-radius: 15px; border: 1px solid var(--beige); background: none; cursor: pointer; }
+.swatch > span { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12); }
+/* Dark: the palette is tuned for the brown display, so its darkest tone (ink) needs a light rim to read on the
+   near-black card. Cream and the pale tones take the same rim and are unchanged by it. */
+:root[data-theme='dark'] .swatch > span { box-shadow: inset 0 0 0 1px rgba(237,227,210,0.3); }
+.swatch[aria-checked='true'] { border-color: var(--brown); }

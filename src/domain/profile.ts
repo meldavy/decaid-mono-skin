@@ -47,6 +47,7 @@ export interface PlannedStage {
   from: number // controlled value at stage start
   to: number // controlled value at stage end
   limit: number | null // the other quantity's cap: flow limit on a pressure step, pressure limit on a flow step
+  temperature?: number | null // the step's temperature target, when it sets one
 }
 
 export function stepTarget(step: ProfileStep): number {
@@ -75,7 +76,7 @@ function computeStages(profile: Pick<Profile, 'steps'>): PlannedStage[] {
     // A smooth transition ramps from the previous value of the same kind; otherwise it jumps.
     const from = step.transition === 'smooth' && previous?.pump === step.pump ? previous.value : target
     const limit = step.limiter && step.limiter.value > 0 ? step.limiter.value : null
-    stages.push({ index, name: step.name, pump: step.pump, t0: t, t1: t + duration, from, to: target, limit })
+    stages.push({ index, name: step.name, pump: step.pump, t0: t, t1: t + duration, from, to: target, limit, temperature: step.temperature ?? null })
     t += duration
     previous = { pump: step.pump, value: target }
   })
@@ -99,13 +100,13 @@ export function stageWidths(stages: PlannedStage[]): number[] {
   return total ? stages.map((s) => (s.t1 - s.t0) / total) : []
 }
 
-// Planned pressure and flow at time t: the controlled quantity follows the step, the other shows its limit
-// (null when the step sets no limit, so the chart leaves a gap rather than inventing a curve).
-export function plannedSeriesAt(stages: PlannedStage[], t: number): { pressure: number | null; flow: number | null; stage: PlannedStage } | null {
+// Planned pressure, flow and temperature at time t: the controlled quantity follows the step, the other shows
+// its limit (null when the step sets no limit, so the chart leaves a gap rather than inventing a curve).
+export function plannedSeriesAt(stages: PlannedStage[], t: number): { pressure: number | null; flow: number | null; temperature: number | null; stage: PlannedStage } | null {
   const at = plannedValueAt(stages, t)
   if (!at) return null
   const { stage, value } = at
   return stage.pump === 'pressure'
-    ? { pressure: value, flow: stage.limit, stage }
-    : { pressure: stage.limit, flow: value, stage }
+    ? { pressure: value, flow: stage.limit, temperature: stage.temperature ?? null, stage }
+    : { pressure: stage.limit, flow: value, temperature: stage.temperature ?? null, stage }
 }

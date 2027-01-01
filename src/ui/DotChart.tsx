@@ -7,8 +7,23 @@ export interface ShotSample {
   t: number // seconds since the shot started
   pressure: number
   flow: number
+  temperature?: number // group temperature, °C
+  weight?: number // scale weight, g
   frame?: number // the profile stage the machine was in
 }
+
+export type LineKey = 'pressure' | 'flow' | 'temperature' | 'weight'
+// Pressure and flow keep the chart's own inks; temperature and weight can take a colour of their own.
+export const LINE_COLOR: Record<LineKey, string> = {
+  pressure: 'var(--display-cream)',
+  flow: 'var(--accent)',
+  temperature: 'var(--rust-on-display)',
+  weight: '#9DBDD8',
+}
+// Temperature and weight need their own scales: the chart's rows are bar / ml-s, these are °C and g.
+export const TEMP_BASE = 88
+export const TEMP_SPAN = 8 // 88 → 96 °C
+export const WEIGHT_SPAN = 36 // 0 → 36 g
 
 interface Props {
   stages: PlannedStage[]
@@ -27,7 +42,14 @@ interface Props {
   window?: number // time axis: show this many seconds (instead of the plan's length), widening once the shot runs longer
   windowStep?: number // widen the window in steps of this many seconds, so drawn dots stay put between steps
   timeAxis?: boolean // seconds under the chart, every TIME_TICK s (two grid rows)
+  lines?: Partial<Record<LineKey, boolean>> // which series to draw: pressure and flow by default
+  hollowPlan?: boolean // draw the unreached plan as hollow rings in each line's colour; the shot fills them in
+  lineColours?: Partial<Record<'pressure' | 'temperature' | 'weight', string>> // the person's colours for these lines
+  weightRim?: boolean // a thin light rim, so a dark weight line still reads on the display
 }
+
+// A preview of a profile draws everything the profile sets: pressure, its flow limit and its temperature targets.
+export const PLAN_LINES: Partial<Record<LineKey, boolean>> = { pressure: true, flow: true, temperature: true }
 
 export const AXIS_COLS = 3
 export const AXIS_VALUES = [0, 3, 6, 9, 12]
@@ -69,7 +91,8 @@ export function timeSpan(window: number, step: number | undefined, last: number)
 }
 
 // A chart redraws only when its own props change (React.memo), not whenever its screen re-renders.
-export const DotChart = memo(function DotChart({ stages, samples = [], live = false, mode = 'trail', theme = 'light', cols, rows, pitch = DISPLAY_PITCH, label, axis = false, rail = false, columns, window, windowStep, timeAxis = false, looseAxis = false }: Props) {
+export const DotChart = memo(function DotChart({ stages, samples = [], live = false, mode = 'trail', theme = 'light', cols, rows, pitch = DISPLAY_PITCH, label, axis = false, rail = false, columns, window, windowStep, timeAxis = false, looseAxis = false, lines, lineColours, weightRim = false, hollowPlan = false }: Props) {
+  const show: Record<LineKey, boolean> = { pressure: true, flow: true, temperature: false, weight: false, ...lines }
   const dots = useMemo(() => {
     // The x axis is time (seconds), or with `columns` the plan laid out stage by stage (then a "time" is a column).
     const ls = columns ? lanes(stages, columns) : null
@@ -89,16 +112,26 @@ export const DotChart = memo(function DotChart({ stages, samples = [], live = fa
     })
     const planP = quantize(trace.map(({ t, plan }) => ({ t, v: plan?.pressure ?? Number.NaN })), duration, spec)
     const planF = quantize(trace.map(({ t, plan }) => ({ t, v: plan?.flow ?? Number.NaN })), duration, spec)
+    const planT = quantize(trace.map(({ t, plan }) => ({ t, v: plan?.temperature == null ? Number.NaN : plan.temperature - TEMP_BASE })), duration, { cols, rows, max: TEMP_SPAN })
+    const temperature = quantize(shot.map((s) => ({ t: s.t, v: s.temperature === undefined ? Number.NaN : s.temperature - TEMP_BASE })), duration, { cols, rows, max: TEMP_SPAN })
+    const weightCells = quantize(shot.map((s) => ({ t: s.t, v: s.weight ?? Number.NaN })), duration, { cols, rows, max: WEIGHT_SPAN })
     const nowCol = shot.length ? colFor(last, duration, cols) : -1
     const H = rows * pitch
     const gutter = axis ? AXIS_COLS * pitch : 0
     const at = (c: number, r: number, o?: number): Dot => ({ x: gutter + c * pitch + pitch / 2, y: H - pitch / 2 - r * pitch, o })
 
-    const out = { duration, field: [] as Dot[], p: [] as Dot[], f: [] as Dot[], gp: [] as Dot[], gf: [] as Dot[], now: [] as Dot[], rail: [] as (Dot & { tone: number })[] }
+    const out = { duration, hasShot: false, flowDrives: [] as boolean[], field: [] as Dot[], p: [] as Dot[], f: [] as Dot[], tp: [] as Dot[], w: [] as Dot[], gt: [] as Dot[], gp: [] as Dot[], gf: [] as Dot[], now: [] as Dot[], rail: [] as (Dot & { tone: number })[] }
     // Each column shows the shot where it has been recorded, otherwise the plan. Without a live shot the
     // plan is drawn solid (it *is* the picture of the profile); with a shot it ghosts beyond the shot.
     let prev = { p: null as Cell | null, f: null as Cell | null, ghost: false }
+    // Which line drives each column's stage: flow on a flow step, pressure on a pressure step. The collision
+    // dot goes to the driver and the rim to the limiter.
+    const driverAt = (c: number) => {
+      const index = ls ? stageAtColumn(ls, c) : planAt(c)?.stage?.index
+      return index == null ? undefined : stages.find((s) => s.index === index)?.pump
+    }
     for (let c = 0; c < cols; c++) {
+      out.flowDrives[c] = driverAt(c) === 'flow'
       if (mode === 'field') for (let r = 0; r < rows; r++) out.field.push(at(c, r))
       if (rail) {
         const index = ls ? stageAtColumn(ls, c) : planAt(c)?.stage?.index ?? 0
@@ -140,8 +173,38 @@ export const DotChart = memo(function DotChart({ stages, samples = [], live = fa
       }
       prev = { p: cp, f: cf, ghost }
     }
+    // Temperature and weight are plain lines: one dot a column, joined across a rise or a fall.
+    const lastCol = shot.length ? colFor(last, duration, cols) : -1
+    const asLine = (cells: (Cell | null)[]): Dot[] => {
+      const pts: Dot[] = []
+      let prevCell: Cell | null = null
+      for (let c = 0; c <= lastCol; c++) {
+        const cell: Cell | null = cells[c] ?? (prevCell ? { lo: prevCell.last, hi: prevCell.last, last: prevCell.last } : null)
+        if (cell) {
+          if (prevCell) join(prevCell, cell).forEach((r) => pts.push(at(c, r)))
+          pts.push(at(c, cell.last))
+        }
+        prevCell = cell
+      }
+      return pts
+    }
+    out.tp = asLine(temperature)
+    // A profile's temperature targets, so a preview shows what the profile can do.
+    const planTLine: Dot[] = []
+    let prevT: Cell | null = null
+    for (let c = 0; c < cols; c++) {
+      const cell: Cell | null = planT[c] ?? (prevT ? { lo: prevT.last, hi: prevT.last, last: prevT.last } : null)
+      if (cell) {
+        if (prevT) join(prevT, cell).forEach((r) => planTLine.push(at(c, r)))
+        planTLine.push(at(c, cell.last))
+      }
+      prevT = cell
+    }
+    out.gt = planTLine
+    out.w = asLine(weightCells)
+    out.hasShot = shot.length > 0
     return out
-  }, [stages, samples, live, mode, cols, rows, pitch, axis, rail, columns, window, windowStep])
+  }, [stages, samples, live, mode, cols, rows, pitch, axis, rail, columns, window, windowStep, lines, hollowPlan])
 
   const c = COLORS[theme]
   const gutter = axis ? AXIS_COLS * pitch : 0
@@ -150,7 +213,8 @@ export const DotChart = memo(function DotChart({ stages, samples = [], live = fa
   const h = H + (rail ? pitch : 0) + (timeAxis ? TIME_AXIS_ROWS * pitch : 0) // a grid row below for the stage rail; two for the time axis
   const r = pitch * 0.26
   const labelColor = theme === 'dark' ? 'var(--display-label)' : 'var(--taupe)'
-  // Where flow lands on a (visible) pressure dot, the flow dot keeps a ring of the pressure colour, so both show.
+  // Where flow lands on a (visible) pressure dot, the line driving that stage keeps the dot in its own colour and
+  // the limiting line shows as a thin ring just outside it.
   const pressureAt = new Set(dots.p.filter((d) => (d.o ?? 1) >= 0.5).map((d) => `${d.x},${d.y}`))
   const railTones = theme === 'dark' ? ['var(--display-label)', 'rgba(237,227,210,0.28)'] : ['var(--taupe)', 'var(--line-mid)']
   return (
@@ -158,17 +222,50 @@ export const DotChart = memo(function DotChart({ stages, samples = [], live = fa
       {dots.field.map((d, i) => <circle key={`fd${i}`} cx={d.x} cy={d.y} r={r} fill={c.field} />)}
       {dots.now.map((d, i) => <circle key={`n${i}`} cx={d.x} cy={d.y} r={r} fill={c.now} />)}
       <g data-series="plan">
-        {dots.gp.map((d, i) => <circle key={`gp${i}`} cx={d.x} cy={d.y} r={r} fill={mode === 'field' ? c.ghostField : c.ghost} />)}
-        {dots.gf.map((d, i) => <circle key={`gf${i}`} cx={d.x} cy={d.y} r={r} fill="var(--accent)" opacity={0.35} />)}
+        {dots.gp.map((d, i) => hollowPlan
+          ? <circle key={`gp${i}`} cx={d.x} cy={d.y} r={r} fill="none" stroke={lineColours?.pressure ?? c.ink} strokeWidth={1} opacity={0.65} />
+          : <circle key={`gp${i}`} cx={d.x} cy={d.y} r={r} fill={mode === 'field' ? c.ghostField : c.ghost} />)}
+        {dots.gf.map((d, i) => hollowPlan
+          ? <circle key={`gf${i}`} cx={d.x} cy={d.y} r={r} fill="none" stroke="var(--accent)" strokeWidth={1} opacity={0.65} />
+          : <circle key={`gf${i}`} cx={d.x} cy={d.y} r={r} fill="var(--accent)" opacity={0.35} />)}
       </g>
-      <g data-series="pressure">
-        {dots.p.map((d, i) => <circle key={`p${i}`} cx={d.x} cy={d.y} r={r} fill={c.ink} opacity={d.o} />)}
-      </g>
-      <g data-series="flow">
-        {dots.f.map((d, i) => pressureAt.has(`${d.x},${d.y}`)
-          ? <circle key={`f${i}`} cx={d.x} cy={d.y} r={r - 0.5} fill="var(--accent)" stroke={c.ink} strokeWidth={1} data-overlap="" />
-          : <circle key={`f${i}`} cx={d.x} cy={d.y} r={r} fill="var(--accent)" />)}
-      </g>
+      {show.weight && (
+        <g data-series="weight">
+          {dots.w.map((d, i) => <circle key={`w${i}`} cx={d.x} cy={d.y} r={r} fill={lineColours?.weight ?? LINE_COLOR.weight} {...(weightRim ? { stroke: 'rgba(237,227,210,0.55)', strokeWidth: 0.9 } : {})} />)}
+        </g>
+      )}
+      {show.pressure && <g data-series="pressure">
+        {dots.p.map((d, i) => <circle key={`p${i}`} cx={d.x} cy={d.y} r={r} fill={lineColours?.pressure ?? c.ink} opacity={d.o} />)}
+      </g>}
+      {show.temperature && (
+        <g data-series="plan-temperature">
+          {dots.gt.map((d, i) => hollowPlan && dots.hasShot
+            ? <circle key={`gt${i}`} cx={d.x} cy={d.y} r={r * 0.85} fill="none" stroke={lineColours?.temperature ?? LINE_COLOR.temperature} strokeWidth={1} opacity={0.65} />
+            : <circle key={`gt${i}`} cx={d.x} cy={d.y} r={r * 0.85} fill={lineColours?.temperature ?? LINE_COLOR.temperature} />)}
+        </g>
+      )}
+      {show.temperature && (
+        <g data-series="temperature">
+          {dots.tp.map((d, i) => <circle key={`t${i}`} cx={d.x} cy={d.y} r={r * 0.85} fill={lineColours?.temperature ?? LINE_COLOR.temperature} />)}
+        </g>
+      )}
+      {show.flow && <g data-series="flow">
+        {dots.f.map((d, i) => {
+          if (!pressureAt.has(`${d.x},${d.y}`) || !show.pressure) return <circle key={`f${i}`} cx={d.x} cy={d.y} r={r} fill="var(--accent)" />
+          const column = Math.round((d.x - gutter - pitch / 2) / pitch)
+          // Flow drives this stage: flow takes the dot, pressure the rim around it.
+          if (dots.flowDrives[column]) {
+            return (
+              <g key={`f${i}`}>
+                <circle cx={d.x} cy={d.y} r={r} fill="var(--accent)" data-overlap="" />
+                <circle cx={d.x} cy={d.y} r={r + 0.35} fill="none" stroke={lineColours?.pressure ?? c.ink} strokeWidth={0.7} />
+              </g>
+            )
+          }
+          // Pressure drives: it already has the dot, so flow is only the rim.
+          return <circle key={`f${i}`} cx={d.x} cy={d.y} r={r + 0.35} fill="none" stroke="var(--accent)" strokeWidth={0.7} data-overlap="" />
+        })}
+      </g>}
       {axis && (
         <g data-series="axis" fontFamily="var(--mono)" fontSize={10} letterSpacing="0.06em" fill={labelColor} textAnchor="end">
           {axisValues(rows, looseAxis).map((v) => (

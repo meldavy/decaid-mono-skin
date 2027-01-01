@@ -9,7 +9,7 @@ import { workflow } from '../state/workflow'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Dropdown } from '../ui/Dropdown'
 import { lanes, stageAtColumn, stageColumns } from '../domain/timeline'
-import { ChartAxis, DotChart, AXIS_COLS } from '../ui/DotChart'
+import { ChartAxis, DotChart, PLAN_LINES, AXIS_COLS } from '../ui/DotChart'
 import { DotIcon } from '../ui/DotIcon'
 import { fixed, NONE } from '../ui/format'
 import { Ruler } from '../ui/Ruler'
@@ -216,7 +216,7 @@ export function Editor({ target, onClose }: Props) {
             setSel(stageAtColumn(ls, col))
           }}>
             {chartSize.width > 0 && ls[sel] && <span className="ed-band" aria-hidden style={{ left: ls[sel].c0 * 9, width: (ls[sel].c1 - ls[sel].c0) * 9 }} />}
-            {chartSize.width > 0 && <DotChart stages={stages} columns={columns} cols={cols} rows={chartRows} label={`${draft.title}: pressure and flow by stage`} />}
+            {chartSize.width > 0 && <DotChart stages={stages} columns={columns} cols={cols} rows={chartRows} lines={PLAN_LINES} label={`${draft.title}: pressure, flow and temperature by stage`} />}
           </div>
           <ol className="ed-axis" aria-label="Stages" style={{ width: cols * 9 }} ref={axis} data-dragging={!!drag}>
             {drag && drag.over !== drag.from && ls[drag.over] && <span className="ed-drop" aria-hidden data-testid="ed-drop" style={{ left: (drag.over > drag.from ? ls[drag.over].c1 : ls[drag.over].c0) * 9 - 2 }} />}

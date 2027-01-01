@@ -7,7 +7,7 @@ import { useResource } from '../state/resource'
 import { workflow } from '../state/workflow'
 import { loadProfileBack } from '../state/recipes'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { DotChart } from '../ui/DotChart'
+import { DotChart, PLAN_LINES } from '../ui/DotChart'
 import { DotIcon } from '../ui/DotIcon'
 import { errorToast, toast } from '../ui/toasts'
 import { parseTclProfile } from '../import/tcl'
@@ -148,7 +148,7 @@ export function Library({ onBack, onEdit, onManageFavourites }: Props) {
             return (
               <li key={r.id}>
                 <button type="button" className="lib-row" aria-current={selected?.id === r.id} aria-label={r.profile.title || 'Untitled'} onClick={() => setSelectedId(r.id)}>
-                  <DotChart stages={planStages(r.profile)} mode="field" cols={11} rows={4} label="" />
+                  <DotChart stages={planStages(r.profile)} mode="field" cols={11} rows={4} lines={PLAN_LINES} label="" />
                   <span className="lib-row-text">
                     <span className="lib-row-name one-line">{r.profile.title || 'Untitled'}</span>
                     <span className="label one-line">{kindLabel(r)}{r.visibility === 'hidden' ? ' · HIDDEN' : ''}{r.id === activeId ? ' · ON THE MACHINE' : ''}</span>

@@ -8,7 +8,7 @@ import { prefsResource, withDefaults } from '../state/prefs'
 import { activeProfileId, profiles } from '../state/profiles'
 import { useResource } from '../state/resource'
 import { workflow } from '../state/workflow'
-import { DotChart } from '../ui/DotChart'
+import { DotChart, PLAN_LINES } from '../ui/DotChart'
 import { DotIcon } from '../ui/DotIcon'
 import { errorToast, toast } from '../ui/toasts'
 import { UnsavedDialog, type Change } from '../ui/UnsavedDialog'
@@ -196,7 +196,7 @@ export function Favourites({ onBack, onEdit, library: kind = 'profiles' }: Props
               onPointerDown={(e) => onDown(e, { kind: 'library', entry: it.entry }, it)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setDetail(it) }}>
               <span className="fav-card-text"><span className="fav-card-name">{breakable(it.name) || 'Untitled'}</span><span className="label one-line">{it.sub}</span></span>
-              {p && <DotChart stages={planStages(p)} mode="field" cols={22} rows={4} label="" />}
+              {p && <DotChart stages={planStages(p)} mode="field" cols={22} rows={4} lines={PLAN_LINES} label="" />}
             </div>
           )
         })}

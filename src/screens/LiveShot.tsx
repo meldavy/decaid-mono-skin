@@ -6,13 +6,13 @@ import { ratio } from '../sheets/values'
 import { favourites } from '../state/favourites'
 import { dismissShot, SCALE_STALE_MS, scaleConnected, useLive } from '../state/live'
 import { requestState } from '../state/machine'
-import { DEFAULT_TARGET_TIME, prefsResource, targetTimes, withDefaults } from '../state/prefs'
+import { CHART_LINES, DEFAULT_TARGET_TIME, LINE_COLOURS, prefsResource, savePref, targetTimes, withDefaults, type ChartLine, type LineColours } from '../state/prefs'
 import { activeProfileId, profiles } from '../state/profiles'
 import { useNow, useResource } from '../state/resource'
 import { elapsed, type ShotRecord } from '../state/shot'
 import { enjoymentToStars, getShot, stopReasonLabel } from '../state/shots'
 import { workflow } from '../state/workflow'
-import { DotChart, TIME_AXIS_HEIGHT } from '../ui/DotChart'
+import { DotChart, TIME_AXIS_HEIGHT, type LineKey } from '../ui/DotChart'
 import { DotIcon } from '../ui/DotIcon'
 import { clock, fixed, NONE, tempLabel, toUnit } from '../ui/format'
 import { fitDots, fitGrid } from '../ui/fit'
@@ -33,6 +33,17 @@ export const heroStep = (fit: number) => [DOTS_SCALE.xl, DOTS_SCALE.m, DOTS_SCAL
 // The chart shows the first 40 s; a longer shot widens it 10 s at a time. The plan beyond the window waits off the edge.
 const CHART_WINDOW = 40
 const CHART_WINDOW_STEP = 10
+const LINE_NAME: Record<LineKey, string> = { pressure: 'PRESSURE', flow: 'FLOW', temperature: 'TEMP', weight: 'WEIGHT' }
+// Flow keeps the accent (Settings → Mono → Flow colour); the other lines have their own colours.
+const lineColour = (line: LineKey, colours: LineColours) => (line === 'flow' ? 'var(--accent)' : LINE_COLOURS[colours[line]])
+// Only the lines with a switch can be tapped off; pressure and flow are always drawn.
+const switchable = (line: LineKey): line is ChartLine => (CHART_LINES as readonly LineKey[]).includes(line)
+// A dark line (black, say) gets a thin light rim so it still reads on the brown display.
+const isDark = (hex: string) => {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.35
+}
 // Tenths until 100 s; whole seconds after, so the number keeps to four characters and fits its column.
 export const shotClock = (t: number) => (t >= 100 ? String(Math.floor(t)) : t.toFixed(1))
 const DONE_FALLBACK_MS = 6_000 // if Decaid never reports "finished", show the result anyway
@@ -168,6 +179,10 @@ export function ShotScreen() {
     }
   }
 
+  // The readouts under the display are the chart's key: tapping one hides or shows its line.
+  const toggleLine = (line: ChartLine) => {
+    void savePref('chartLines', { ...prefs.chartLines, [line]: !prefs.chartLines[line] }).catch(errorToast)
+  }
   const title = profile?.title ?? ''
   const endedAt = shot.endedAt ? clock(new Date(shot.endedAt), prefs.clock) : ''
   return (
@@ -222,7 +237,7 @@ export function ShotScreen() {
           </div>
           <div className="chart-fit" ref={chartBox}>
             {chartSize.width > 0 && (
-              <DotChart stages={chartPlan} samples={shot.samples} window={CHART_WINDOW} windowStep={CHART_WINDOW_STEP} timeAxis looseAxis live={!done && running} theme="dark" cols={grid.cols} rows={grid.rows} axis label={done ? 'The finished shot over its plan' : 'Live shot over the profile plan'} />
+              <DotChart stages={chartPlan} samples={shot.samples} window={CHART_WINDOW} windowStep={CHART_WINDOW_STEP} timeAxis looseAxis live={!done && running} theme="dark" cols={grid.cols} rows={grid.rows} axis lines={prefs.chartLines} lineColours={{ pressure: LINE_COLOURS[prefs.lineColours.pressure], temperature: LINE_COLOURS[prefs.lineColours.temperature], weight: LINE_COLOURS[prefs.lineColours.weight] }} weightRim={isDark(LINE_COLOURS[prefs.lineColours.weight])} hollowPlan label={done ? 'The finished shot over its plan' : 'Live shot over the profile plan'} />
             )}
           </div>
         </div>
@@ -247,9 +262,10 @@ export function ShotScreen() {
       ) : (
         <div className="live-bottom">
           <div className="live-readouts">
-            <Readout label="PRESSURE BAR" value={fixed(m?.pressure, 1)} testId="live-pressure" />
-            <Readout label="FLOW ML/S" value={fixed(m?.flow, 1)} testId="live-flow" />
-            <Readout label={`GROUP ${tempLabel(units)}`} value={m ? fixed(toUnit(m.groupTemperature, units), 1) : NONE} />
+            <Readout label="PRESSURE BAR" value={fixed(m?.pressure, 1)} testId="live-pressure" line="pressure" colour={lineColour('pressure', prefs.lineColours)} />
+            <Readout label="FLOW ML/S" value={fixed(m?.flow, 1)} testId="live-flow" line="flow" colour={lineColour('flow', prefs.lineColours)} />
+            <Readout label={`GROUP ${tempLabel(units)}`} value={m ? fixed(toUnit(m.groupTemperature, units), 1) : NONE} line="temperature" colour={lineColour('temperature', prefs.lineColours)} on={prefs.chartLines.temperature} onToggle={toggleLine} />
+            <Readout label="WEIGHT G" value={weight === undefined ? NONE : fixed(Math.max(0, weight), 1)} testId="live-weight-readout" line="weight" colour={lineColour('weight', prefs.lineColours)} on={prefs.chartLines.weight} onToggle={toggleLine} />
           </div>
           <div className="tile-row">
             <button type="button" className="tile" onClick={skip} disabled={!running || skipping || frame >= stages.length - 1}><DotIcon glyph="next" />NEXT</button>
@@ -324,12 +340,29 @@ function DoneBar({ shotId, peak, avgFlow, ratio: shotRatio }: { shotId: string |
 }
 
 // A value with its label underneath, centred, like the label under a tile's icon.
-function Readout({ label, value, testId }: { label: string; value: string; testId?: string }) {
+// A readout under the display. With a line, its colour dot makes it the chart's key and tapping it switches that line.
+function Readout({ label, value, testId, line, colour, on = true, onToggle }: { label: string; value: string; testId?: string; line?: LineKey; colour?: string; on?: boolean; onToggle?: (line: ChartLine) => void }) {
+  const dot = line ? <span className="readout-dot" style={{ background: colour }} /> : null
+  // Pressure and flow are always drawn, so their readouts are the key only: no dot-less value, no tap.
+  if (!line || !onToggle || !switchable(line)) {
+    return (
+      <span className="readout-stack">
+        <span className="readout-value">
+          {dot}
+          <span className="dots readout" data-testid={testId}>{value}</span>
+        </span>
+        <span className="label">{label}</span>
+      </span>
+    )
+  }
   return (
-    <span className="readout-stack">
-      <span className="dots readout" data-testid={testId}>{value}</span>
+    <button type="button" className={`readout-stack${on ? '' : ' off'}`} aria-pressed={on} aria-label={`${LINE_NAME[line]} line`} data-testid={`line-${line}`} onClick={() => onToggle(line)}>
+      <span className="readout-value">
+        {dot}
+        <span className="dots readout" data-testid={testId}>{value}</span>
+      </span>
       <span className="label">{label}</span>
-    </span>
+    </button>
   )
 }
 

@@ -16,7 +16,7 @@ import { CoffeeSheet } from '../sheets/CoffeeSheet'
 import { dye2Selection, recipeSlots, slotEntries } from '../state/recipeSlots'
 import { applyRecipe, loadProfileBack, recipeName, recipeProfile, recipes, type Recipe } from '../state/recipes'
 import { TextSheet } from '../ui/Sheets'
-import { DotChart } from '../ui/DotChart'
+import { DotChart, PLAN_LINES } from '../ui/DotChart'
 import { FavDetail } from './Favourites'
 import type { EditTarget } from './Library'
 import { slotNo } from './ProfileDetail'
@@ -333,7 +333,7 @@ export function Home({ onOpenSheet, onNavigate, onEdit, onOpenRecipe }: Props) {
         <div style={{ height: MINI_ROWS * 9 + MINI_TITLE_H }} aria-hidden />
         <div className="mini-plan" style={{ top: miniTop }}>
           <div className="label mini-plan-title" data-testid="plan-title">{wf?.profile.title ?? ''}</div>
-          {wf && <DotChart stages={planStages(wf.profile)} mode="field" theme="dark" cols={short ? MINI_COLS_SHORT : MINI_COLS} rows={MINI_ROWS} label="Selected profile plan" />}
+          {wf && <DotChart stages={planStages(wf.profile)} mode="field" theme="dark" cols={short ? MINI_COLS_SHORT : MINI_COLS} rows={MINI_ROWS} lines={PLAN_LINES} label="Selected profile plan" />}
         </div>
       </section>
 
@@ -430,7 +430,7 @@ const SideCard = memo(function SideCard({ index, card, shown, before, onSelect }
     <button type="button" className={`card-side${before ? ' before' : ''}`} onClick={() => onSelect(index)} aria-label={shown ? `Slot ${index + 1}, ${title}` : undefined} aria-hidden={!shown || undefined} tabIndex={shown ? undefined : -1}>
       <span className="label">{slotNo(index)}{card.recipe ? ' · RECIPE' : ''}</span>
       <span className="name" style={titleStyle(title, SIDE_TITLE)}>{title || 'Untitled'}</span>
-      <DotChart stages={planStages(card.profile)} mode="field" cols={26} rows={6} label={`${title} plan`} />
+      <DotChart stages={planStages(card.profile)} mode="field" cols={26} rows={6} lines={PLAN_LINES} label={`${title} plan`} />
     </button>
   )
 })
@@ -464,7 +464,7 @@ const ChartWithLegend = memo(function ChartWithLegend({ card }: { card: Card }) 
   const short = useShort()
   return (
     <div className="card-chart">
-      <DotChart stages={stages} cols={44} rows={short ? 9 : 13} axis rail label={`${card.profile.title}: pressure and flow by stage`} />
+      <DotChart stages={stages} cols={44} rows={short ? 9 : 13} axis rail lines={PLAN_LINES} label={`${card.profile.title}: pressure, flow and temperature by stage`} />
       <div className="legend label" data-testid="legend">
         {legend.items.map((it) => (
           <span key={it.no} className="legend-item">

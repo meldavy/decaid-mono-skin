@@ -5,7 +5,7 @@ import { bags, roastAge } from '../state/coffee'
 import { useResource } from '../state/resource'
 import { roastedLabel } from '../ui/coffeeFormat'
 import { recipeCoffee, recipeGrind, recipeGrinder, recipeName, recipeProfile, type Recipe } from '../state/recipes'
-import { DISPLAY_PITCH, DotChart } from '../ui/DotChart'
+import { DISPLAY_PITCH, DotChart, PLAN_LINES } from '../ui/DotChart'
 import { chartCols } from '../ui/fit'
 import { fixed, NONE, tempLabel, toUnit } from '../ui/format'
 import { fitLegend } from '../ui/legend'
@@ -53,7 +53,7 @@ export function RecipeView({ recipe, units, slot = -1, tall = false }: { recipe:
       </div>
       {p && (
         <div className="lib-detail-chart" ref={chartRef}>
-          <DotChart stages={stages} cols={chartCols(width, DISPLAY_PITCH)} rows={(short ? 9 : 13) + (tall ? 4 : 0)} axis rail label={`${p.title}: pressure and flow by stage`} />
+          <DotChart stages={stages} cols={chartCols(width, DISPLAY_PITCH)} rows={(short ? 9 : 13) + (tall ? 4 : 0)} axis rail lines={PLAN_LINES} label={`${p.title}: pressure, flow and temperature by stage`} />
           <div className={`legend${legendCols === 3 ? ' legend-3' : ''} label`}>
             {legend.items.map((it) => (
               <span key={it.no} className="legend-item"><span className="legend-dot" style={{ background: it.tone ? 'var(--line-mid)' : 'var(--taupe)' }} /><span>{it.no}</span><span className="legend-name one-line">{it.name}</span><span>{it.dur}</span></span>

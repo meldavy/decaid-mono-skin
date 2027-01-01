@@ -9,7 +9,7 @@ import { plugins } from '../state/settings'
 import { workflow } from '../state/workflow'
 import { bagLabel } from '../ui/coffeeFormat'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { DotChart } from '../ui/DotChart'
+import { DotChart, PLAN_LINES } from '../ui/DotChart'
 import { DotIcon } from '../ui/DotIcon'
 import { errorToast, toast } from '../ui/toasts'
 import { BagForm, BeanForm, GrinderForm } from './coffeeForms'
@@ -161,7 +161,7 @@ export function Beans({ initialTab = 'beans', initialId, onBack, onManageFavouri
             return (
               <li key={r.id}>
                 <button type="button" className="lib-row" aria-current={selected === r.id} aria-label={recipeName(r)} onClick={() => setSelectedId(r.id)}>
-                  {p ? <DotChart stages={planStages(p)} mode="field" cols={11} rows={4} label="" /> : <span style={{ width: 99, flexShrink: 0 }} />}
+                  {p ? <DotChart stages={planStages(p)} mode="field" cols={11} rows={4} lines={PLAN_LINES} label="" /> : <span style={{ width: 99, flexShrink: 0 }} />}
                   <span className="lib-row-text">
                     <span className="lib-row-name one-line">{recipeName(r)}</span>
                     <span className="label one-line">{[recipeCoffee(r), recipeGrind(r) ? `GRIND ${recipeGrind(r)}` : ''].filter(Boolean).join(' · ').toUpperCase() || (r.profileTitle ?? '').toUpperCase()}</span>
